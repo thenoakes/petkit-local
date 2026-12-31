@@ -1,6 +1,6 @@
 name: "PetKit Local (thenoakes fork)"
 description: "Local cloud replacement for PetKit litter boxes, feeders, fountains and accessories"
-version: "2.1.0"
+version: "2.2.0"
 slug: "petkitlocal"
 url: "https://github.com/thenoakes/petkit-local"
 # No `image:` on this deploy branch: the Supervisor builds the add-on from
