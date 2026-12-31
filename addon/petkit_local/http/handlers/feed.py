@@ -153,6 +153,23 @@ def _build_latest(feed: dict, now: float) -> list[dict]:
     return result
 
 
+#: Most ``latest`` entries to send a model. PetKit's cloud sent a D4 (fw 1.267)
+#: with four meals a day five: today's and tomorrow's in time order, cut off
+#: there, with ``nextTick`` at the fifth. Sent seven or eight, that feeder
+#: reboot-looped until its schedule was cleared (upstream PR 68, by
+#: zenarcfilm). A D4SH has no known limit.
+_LATEST_LIMIT = {"d4": 5}
+
+
+def cap_latest(latest: list[dict], device_type: str) -> list[dict]:
+    """The soonest entries, as many as ``device_type`` is known to take.
+
+    Apply before `_compute_next_tick`: the device fetches the rest when the
+    last entry it was given has fired.
+    """
+    return latest[:_LATEST_LIMIT.get(device_type.lower())]
+
+
 def _compute_next_tick(latest: list[dict]) -> int:
     """The cloud's rule, exact in all 21 captures: the LAST countdown, or the
     86340 constant when nothing is coming up."""
@@ -295,7 +312,7 @@ async def handle_feed_get(request: web.Request) -> web.Response:
         request.app["registry"].save()
 
     now = time.time()
-    latest = _build_latest(feed, now)
+    latest = cap_latest(_build_latest(feed, now), device.device_type)
     next_tick = _compute_next_tick(latest)
 
     for group in feed.get("schedule", []):
