@@ -31,6 +31,7 @@ from petkit_local.utils.coerce import to_bool, to_float, to_int
 from petkit_local.utils.const import DEVICE_TYPES_FEEDER_DUAL, DEVICE_TYPES_FEEDER_NEXT_GEN
 from petkit_local.http.handlers.feed import _build_latest as _feed_latest
 from petkit_local.http.handlers.feed import _compute_next_tick as _feed_next_tick
+from petkit_local.http.handlers.feed import cap_latest as _feed_cap_latest
 from petkit_local.http.handlers.feed import wire_latest as _feed_wire_latest
 from petkit_local.http.handlers.feed import schedule_utc_offset as _feed_utc_offset
 from petkit_local.http.handlers.feed import wire_groups as _feed_wire_groups
@@ -573,7 +574,7 @@ def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Comman
                                          "timestamp": int(time.time())})
             now = time.time()
             offset = _feed_utc_offset(device.device_type, now)
-            latest = _feed_latest(parsed, now, offset)
+            latest = _feed_cap_latest(_feed_latest(parsed, now, offset), device.device_type)
             wire = {
                 "schedule": _feed_wire_groups(parsed.get("schedule", []),
                                               device.device_type, item_json=False,

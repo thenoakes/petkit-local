@@ -460,3 +460,24 @@ def test_only_a_utc_feeder_with_a_schedule_is_asked(london_tz, device_type, conf
     reg.get(1).config.update(config)
     request_stale_schedules(reg, SPRING, {})
     assert reg.get(1).command_queue == []
+
+
+# --- D4: how many upcoming feeds it takes -------------------------------------
+
+@pytest.mark.parametrize("device_type, count", [("d4", 5), ("d4sh", 8)])
+async def test_d4_is_sent_at_most_five_upcoming_feeds(utc_tz, monkeypatch, device_type, count):
+    """Just after midnight, four meals a day make eight entries for today and
+    tomorrow. A D4 gets the first five, and `nextTick` follows the fifth."""
+    monkeypatch.setattr(time, "time", lambda: 1798675260.0)  # 2026-12-31 00:01 UTC
+    app, reg = _app(device_type)
+    reg.get(1).config["feed_schedule"] = {"v": 2, "schedule": [
+        {"re": "1,2,3,4,5,6,7", "it": [{"id": f"n_{t}", "t": t, "a1": 10, "a2": 0}
+                                       for t in (21600, 39600, 57600, 75600)]}]}
+    async with TestClient(TestServer(app)) as client:
+        result = await _get_feed(client)
+    assert len(result["schedule"][0]["it"]) == 4
+    assert len(result["latest"]) == count
+    countdowns = [entry["t"] for entry in result["latest"]]
+    assert countdowns == sorted(countdowns)
+    assert countdowns[:5] == [21540, 39540, 57540, 75540, 107940]
+    assert result["nextTick"] == countdowns[-1]
