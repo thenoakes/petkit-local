@@ -13,7 +13,8 @@ permissions:
 
 on:
   push:
-    branches: [main]
+    # ha-local-build is what Home Assistant installs from.
+    branches: [main, ha-local-build]
   pull_request:
 
 # A new push supersedes an in-flight run for the same ref.
@@ -75,11 +76,11 @@ jobs:
   # it takes the Debian branch of the Dockerfile and is the only arch that
   # compiles psutil and pyyaml from source.
   #
-  # Pull requests only: on main the same three builds run in `publish.yml`, and
-  # a failure there fails the push just as loudly. Running both would pay for
-  # the slow one twice.
+  # Not on main: the same three builds run there in `publish.yml`, and a failure
+  # there fails the push just as loudly. Running both would pay for the slow one
+  # twice. `publish.yml` does not run on ha-local-build, so it is built here.
   build:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/ha-local-build'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

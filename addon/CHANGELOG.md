@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.2.0 — 2026-12-31
+
+The first release of this fork. The Fresh Element Solo (D4) feeder now runs its
+schedule and reports what it dispensed, confirmed on a live D4 with firmware
+1.255. The add-on also builds from pinned dependencies.
+
+- **A D4's scheduled meals now fire, and at the right time.** The D4 reads each
+  meal's amount from a single key and runs its meals against UTC, so it was
+  fetching schedules and dispensing nothing. Both are converted when a schedule
+  is sent; the stored schedule stays in local time. The offset is the one in
+  force at that moment, and what happens when the clocks change has not been
+  tested, so check meal times after a change.
+
+- **D4 meals are set in grams, in 10 g steps.** That is the feeder's own portion
+  size: a 5 g meal counts as zero portions and dispenses nothing. Any existing
+  5 g meal needs raising to 10.
+
+- **D4 feed reports are decoded**, so the timeline and the Feeding Event show the
+  amount dispensed and the result, and Times and Total Dispensed add up through
+  the day. A feeder's result is no longer described in litter-box terms.
+
+- **Food Low and Battery Installed are right on a D4.** They read fields it does
+  not send in that form, so Food Low showed a full hopper as low. Seven entities
+  that nothing on a D4 can fill, such as bowl weight, are no longer published.
+
+- **Event entities fire in Home Assistant.** Every device's events were dropped
+  with "Expected JSON to be parsed as a dict".
+
+- **Devices no longer stay unavailable after an add-on restart** until their next
+  state report; availability is corrected on the next contact.
+
+- **The Feeding Schedule entity fits Home Assistant's 255-character limit** for
+  ordinary schedules, instead of showing as unknown, and updates as soon as a
+  schedule is saved in the panel. The template warnings logged before a feeder's
+  first feed of the day are gone.
+
+- **The MQTT broker starts on amqtt 0.12.2**, where it failed whenever the TLS
+  listener was on. Every dependency is now pinned to an exact version, so a
+  rebuild installs what was tested.
+
 ## 2.1.0 — 2026-08-12
 
 The YumShare Dual-Hopper (D4SH) camera feeder is now confirmed working, and most
