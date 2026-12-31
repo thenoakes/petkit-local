@@ -28,13 +28,17 @@ see `wire_amounts`. What is stored stays ``a1``/``a2`` for every model.
 A D4 also runs its meals against UTC time of day
 (`const.DEVICE_TYPES_FEEDER_UTC_SCHEDULE`), so its meal times — and, where that
 crosses midnight, their weekdays — are converted to UTC on the wire. What is
-stored stays local.
+stored stays local. The device keeps its own copy, so a clock change makes that
+copy an hour wrong until it fetches again; `resync_loop` makes it do so.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import time
+from typing import TYPE_CHECKING
 
 from aiohttp import web
 
@@ -42,6 +46,11 @@ from petkit_local.http.handlers._common import request_device
 from petkit_local.utils.const import (
     DEVICE_TYPES_FEEDER_SINGLE_AMOUNT, DEVICE_TYPES_FEEDER_UTC_SCHEDULE,
 )
+
+if TYPE_CHECKING:
+    from petkit_local.devices.registry import DeviceRegistry
+
+log = logging.getLogger(__name__)
 
 #: What the cloud returns for ``nextTick`` when ``latest`` is empty — the
 #: constant 86340 (23h59m) in every such capture, never a computed value.
@@ -51,6 +60,14 @@ _EMPTY_GROUP = {"re": "1,2,3,4,5,6,7", "it": [], "itemJsonString": "[]"}
 #: ``itemJsonString`` serialization matching the cloud byte-for-byte: keys in
 #: alphabetical order (``a1``, ``a2``, ``id``, ``t``), no whitespace.
 _ITEM_JSON = dict(separators=(",", ":"), sort_keys=True)
+
+_DAY = 24 * 60 * 60
+
+#: Device config key: the UTC offset its last fetched schedule was converted with.
+_SERVED_OFFSET = "feed_utc_offset"
+
+#: Seconds before a feeder that was asked to fetch, and has not, is asked again.
+_RESYNC_RETRY = 600.0
 
 
 def _local_midnight(now: float, day_offset: int) -> float:
@@ -92,7 +109,15 @@ def migrate_minute_schedule(feed: dict) -> bool:
     return True
 
 
-def _build_latest(feed: dict, now: float) -> list[dict]:
+def schedule_utc_offset(device_type: str, now: float) -> int | None:
+    """The offset, in seconds east of UTC, to convert a feeder's meals with at
+    ``now`` — or None for a feeder that runs them on local time."""
+    if device_type.lower() not in DEVICE_TYPES_FEEDER_UTC_SCHEDULE:
+        return None
+    return time.localtime(now).tm_gmtoff
+
+
+def _build_latest(feed: dict, now: float, utc_offset: int | None = None) -> list[dict]:
     """Compute ``latest[]``: every feed firing today or tomorrow, local days.
 
     Both kinds land here — ``s_`` instances of recurring meals and ``d_``
@@ -105,13 +130,25 @@ def _build_latest(feed: dict, now: float) -> list[dict]:
     match its weekdays — no capture contradicts it and the device re-polls
     after the last entry anyway (``nextTick``).
 
+    ``utc_offset`` (`schedule_utc_offset`) is given for a feeder that runs its
+    meals on UTC, and cuts the days at that fixed offset instead of at this
+    host's midnights. `wire_groups` converts every meal with one offset, and
+    these entries must name the same instants: a D4 does not fire a meal whose
+    ``latest`` id disagrees with its ``t``. On the day the clocks change, the
+    time since real local midnight is an hour off, and they would.
+
     Expired deferred feeds are pruned from ``feed`` as a side effect.
     """
+    def midnight(day_offset: int) -> float:
+        if utc_offset is None:
+            return _local_midnight(now, day_offset)
+        return ((now + utc_offset) // _DAY + day_offset) * _DAY - utc_offset
+
     result = []
-    cutoff = _local_midnight(now, 2)  # end of tomorrow
+    cutoff = midnight(2)  # end of tomorrow
 
     for day_offset in (0, 1):
-        day_start = _local_midnight(now, day_offset)
+        day_start = midnight(day_offset)
         # PetKit weekday: Sunday=1 .. Saturday=7; tm_wday: Monday=0.
         pk_wd = (time.localtime(day_start + 43200).tm_wday + 2) % 7 or 7
         date_str = time.strftime("%Y%m%d", time.localtime(day_start + 43200))
@@ -178,9 +215,6 @@ def wire_amounts(entries: list[dict], device_type: str) -> list[dict]:
     return out
 
 
-_DAY = 24 * 60 * 60
-
-
 def _shift_days(re: str, shift: int) -> str:
     """A PetKit weekday mask (Sunday=1 .. Saturday=7) moved ``shift`` days,
     wrapping Saturday into Sunday and back."""
@@ -224,9 +258,9 @@ def wire_groups(groups: list[dict], device_type: str, *,
 
     For a feeder that runs meals on UTC, times are converted first, using
     ``utc_offset`` seconds east of UTC — by default this host's own offset
-    right now, the same local time every schedule here is entered in. A DST
-    change is therefore picked up at the device's next fetch, which `nextTick`
-    keeps within a day.
+    right now, the same local time every schedule here is entered in. After a
+    clock change the device needs a new copy, and `nextTick` alone can be
+    almost two days away; see `resync_loop`.
     """
     if device_type.lower() in DEVICE_TYPES_FEEDER_UTC_SCHEDULE:
         if utc_offset is None:
@@ -295,17 +329,23 @@ async def handle_feed_get(request: web.Request) -> web.Response:
         request.app["registry"].save()
 
     now = time.time()
-    latest = _build_latest(feed, now)
+    offset = schedule_utc_offset(device.device_type, now)
+    latest = _build_latest(feed, now, offset)
     next_tick = _compute_next_tick(latest)
 
     for group in feed.get("schedule", []):
         if "it" in group:
             group["itemJsonString"] = json.dumps(group["it"], **_ITEM_JSON)
 
+    if offset is not None and device.config.get(_SERVED_OFFSET) != offset:
+        device.config[_SERVED_OFFSET] = offset
+        request.app["registry"].mark_dirty()
+
     if device.device_type.lower() in DEVICE_TYPES_FEEDER_SINGLE_AMOUNT:
         return web.json_response({
             "result": {
-                "schedule": wire_groups(feed.get("schedule") or [], device.device_type)
+                "schedule": wire_groups(feed.get("schedule") or [], device.device_type,
+                                        utc_offset=offset)
                 or [_EMPTY_GROUP],
                 "nextTick": next_tick,
                 "latest": wire_latest(latest, device.device_type, now),
@@ -319,3 +359,52 @@ async def handle_feed_get(request: web.Request) -> web.Response:
             "latest": latest,
         }
     })
+
+
+def request_stale_schedules(registry: DeviceRegistry, now: float,
+                            asked: dict[int, float]) -> None:
+    """Ask each feeder holding meal times for another UTC offset to fetch again.
+
+    Compares the offset last served with the one in force, rather than waiting
+    to see it change, so a clock change while the add-on or the feeder was off
+    is caught too, and an ask that went nowhere is repeated. A feeder served
+    before the offset was recorded is asked once.
+
+    Queued for the heartbeat, which is how the one model this applies to is
+    known to talk.
+
+    Args:
+        asked: When each device was last asked, by id. Updated in place.
+    """
+    for device in registry.all():
+        offset = schedule_utc_offset(device.device_type, now)
+        feed = device.config.get("feed_schedule")
+        if offset is None or not isinstance(feed, dict):
+            continue
+        if device.config.get(_SERVED_OFFSET) == offset:
+            asked.pop(device.petkit_id, None)
+            continue
+        if now - asked.get(device.petkit_id, 0.0) < _RESYNC_RETRY:
+            continue
+        asked[device.petkit_id] = now
+        command = {"msgType": 1, "payload": {"feed_get": "1"}}
+        # Still waiting for a feeder that is offline: one is enough.
+        if command not in device.command_queue:
+            device.command_queue.append(command)
+            log.info("Feeder %d holds meal times for another UTC offset; "
+                     "asking it to fetch its schedule", device.petkit_id)
+
+
+async def resync_loop(registry: DeviceRegistry, interval: float = 30.0) -> None:
+    """Keep UTC-running feeders on local time across clock changes. Runs forever.
+
+    A meal set inside the hour that is skipped or repeated cannot be put right
+    this way: it may be missed in spring and dispensed twice in autumn.
+    """
+    asked: dict[int, float] = {}
+    while True:
+        try:
+            request_stale_schedules(registry, time.time(), asked)
+        except Exception:
+            log.exception("Checking feeder schedules for a clock change failed")
+        await asyncio.sleep(interval)

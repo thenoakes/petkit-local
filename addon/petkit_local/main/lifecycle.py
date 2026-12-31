@@ -19,6 +19,7 @@ from aiohttp import web
 
 from petkit_local.events.ingest import _MODULE_TYPE_TO_CATEGORY, backfill_event_rows
 from petkit_local.http.bucket import create_bucket_app
+from petkit_local.http.handlers.feed import resync_loop
 from petkit_local.http.handlers.upload_file_info import wait_for_pending as wait_for_media_tasks
 from petkit_local.media.retention import RetentionSweeper
 from petkit_local.media.stitch import EpisodeStitcher
@@ -230,6 +231,9 @@ async def start_background(services: Services, app_instance: web.Application) ->
     # feeder has none to react to (see `poll_ble_loop`).
     if mqtt_bridge is not None:
         _spawn(app_instance, "ble-poll", mqtt_bridge.poll_ble_loop())
+
+    # A D4 runs its stored meals on UTC, so a clock change needs a new copy.
+    _spawn(app_instance, "feed-schedule-resync", resync_loop(registry))
 
     sweeper = RetentionSweeper(event_store, retention_config,
                                log_root=config.device_log_dir,
