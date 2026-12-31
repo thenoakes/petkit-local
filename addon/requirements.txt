@@ -1,9 +1,56 @@
-aiohttp>=3.9,<4
-amqtt>=0.11,<1
-aiomqtt>=2.0,<3
-cryptography>=42
-pyelftools>=0.30
-SQLAlchemy[asyncio]>=2.0,<3
-aiosqlite>=0.19
-Jinja2>=3.1
-aiohttp-jinja2>=1.6
+# Exact versions of everything the image installs, transitive packages included.
+# The Supervisor builds the image on the Home Assistant box, so an open range
+# here means a rebuild can pull in a release nobody has tested.
+#
+# Generated from the ranges in pyproject.toml. After changing those, run this
+# from addon/ (it keeps existing pins; add `--upgrade` or
+# `--upgrade-package NAME` to move them):
+#
+#   uv pip compile pyproject.toml --universal --python-version 3.11 \
+#     --no-header --no-annotate -o requirements.txt
+#
+# That rewrites the whole file, so put this comment back afterwards.
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiohttp-jinja2==1.6
+aiomqtt==2.5.1
+aiosignal==1.4.0
+aiosqlite==0.22.1
+amqtt==0.12.1
+annotated-doc==0.0.7
+annotated-types==0.9.0
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+attrs==26.1.0
+cffi==2.1.1
+colorama==0.4.6 ; sys_platform == 'win32'
+cryptography==51.0.1
+dacite==1.9.3
+frozenlist==1.8.0
+greenlet==3.5.6
+idna==3.22
+jinja2==3.1.6
+markdown-it-py==4.4.0
+markupsafe==3.0.4
+mdurl==0.1.2
+multidict==7.3.0
+paho-mqtt==2.2.0
+propcache==0.5.4
+psutil==7.2.2
+pwdlib==0.4.2
+pycparser==3.12 ; implementation_name != 'PyPy'
+pydantic==2.14.4
+pydantic-core==2.50.5
+pyelftools==0.33
+pygments==2.21.1
+pyyaml==6.0.5
+rich==15.0.0
+shellingham==1.5.4
+six==1.17.0
+sqlalchemy==2.1.10
+transitions==0.9.3
+typer==0.35.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+websockets==15.0.1
+yarl==1.25.1
