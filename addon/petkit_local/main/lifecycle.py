@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from aiohttp import web
 
 from petkit_local.events.ingest import _MODULE_TYPE_TO_CATEGORY, backfill_event_rows
+from petkit_local.events.restore import restore_feed_totals
 from petkit_local.http.bucket import create_bucket_app
 from petkit_local.http.handlers.feed import resync_loop
 from petkit_local.http.handlers.upload_file_info import wait_for_pending as wait_for_media_tasks
@@ -110,6 +111,9 @@ async def start_background(services: Services, app_instance: web.Application) ->
     # Same idea for events: re-derive event_kind/parent_event on rows stored
     # before those were understood, so old sessions group correctly.
     await backfill_event_rows(event_store)
+    # After the repair, which can correct the event_kind this selects on, and
+    # before anything can publish a device's state or count another feed.
+    await restore_feed_totals(event_store, registry.all())
 
     # Both registries are constructed before the loop exists (nothing is
     # started in their constructors); this hands them the running loop so
