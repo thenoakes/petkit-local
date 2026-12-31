@@ -517,8 +517,8 @@ def _accumulate_feed_totals(device: Device, content: dict) -> None:
     so it neither counts nor adds.
 
     NOT persisted: `Device.to_dict` deliberately excludes `state`, and this
-    stays inside it. The totals are lost on restart and rebuilt from the day's
-    remaining feeds, which is the same trade every other `state` key makes.
+    stays inside it. After a restart `events/restore.py` replays the stored
+    feeds through here instead.
     """
     grams = sum(
         to_float(content.get(key), 0) or 0

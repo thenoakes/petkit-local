@@ -43,7 +43,7 @@ petkit_local/
 │                  entities/ one module per component
 ├── events/        codes.py THE protocol tables · decode.py renders values for humans
 │                  normalize.py transport -> row · sessions.py rows -> visits
-│                  store.py SQLAlchemy async · models.py · migrations.py
+│                  store.py SQLAlchemy async · models.py · migrations.py · restore.py
 ├── media/         pipeline.py decrypt -> remux -> path -> row · stitch.py joins ~4s chunks
 │                  crypto · transcode · layout · retention · go2rtc
 ├── web/           panel.py the application + the whole route table · api/ the JSON handlers
