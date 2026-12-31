@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.2.1 — 2026-12-31
+
+Fixes to the schedule editor, D4 schedules and Home Assistant events, drawing on
+upstream pull requests that have not been merged there.
+
+- **A feeder schedule's weekdays can be changed in the panel.** Clicks were saved
+  under a key the feeder does not read, so the selection snapped back. Thanks to
+  Balint Toth.
+
+- **Typing a time in the schedule editor no longer cuts it short.** The editor
+  redrew after the first digit of the hour, so 12:00 could be saved as 01:00.
+  Thanks to Balint Toth.
+
+- **A D4 is sent only its next five feeds**, as PetKit's cloud does, instead of up
+  to eight. A D4 on firmware 1.267 was seen restarting over and over when sent
+  more. The weekly schedule is still sent whole. Based on a capture by zenarcfilm.
+
+- **Device credentials stay out of Home Assistant's event history.** For a device
+  on MQTT, each event carried its signed request credential and full state as
+  attributes. Only the event's own details are sent now. Thanks to shinn-y.
+
+- **Newer litter boxes' and the W7H fountain's events are no longer dropped.**
+  Home Assistant ignores event types it was not told about, and the lists were out
+  of date; they now follow the event code table. Thanks to shinn-y.
+
 ## 2.2.0 — 2026-12-31
 
 The first release of this fork. The Fresh Element Solo (D4) feeder now runs its
