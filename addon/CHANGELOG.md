@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.2 — 2027-01-01
+
+- **A D4's meals stay at the right local time when the clocks change.** The D4
+  keeps its own copy of the schedule in UTC, which would have been an hour out
+  until it next fetched one, up to two days later. It is now asked to fetch again
+  as soon as the clocks change. Tested with simulated changes only. A meal set
+  between 01:00 and about 02:00 may still be missed in spring or dispensed twice
+  in autumn, and a one-off feed set before a change for a time after it may be an
+  hour out.
+
+- **A feeder's daily totals survive a restart.** Times Dispensed and Total
+  Dispensed were kept only in memory, so a restart or update set them back to
+  nothing. They are now rebuilt from the stored feed events at start-up. Last Feed
+  still goes blank until the next feed.
+
 ## 2.2.1 — 2026-12-31
 
 Fixes to the schedule editor, D4 schedules and Home Assistant events, drawing on
