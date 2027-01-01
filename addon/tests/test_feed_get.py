@@ -4,6 +4,7 @@ below reproduces one to the second."""
 import json
 import os
 import time
+from datetime import datetime, timezone
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -13,6 +14,7 @@ from petkit_local.http.handlers.feed import (
     _build_latest,
     _compute_next_tick,
     migrate_minute_schedule,
+    request_stale_schedules,
     wire_groups,
     wire_latest,
 )
@@ -365,6 +367,99 @@ def test_d4_latest_ids_name_the_fire_time_in_utc():
     # 0.6 s later the floored countdown reads 299; the id still names 60480.
     later = [{"id": "s_20261017_64080", "t": 299, "a1": 10, "a2": 0}]
     assert wire_latest(later, "d4", now + 0.6)[0]["id"] == "s_20261017_60480"
+
+
+# --- D4: clock changes --------------------------------------------------------
+# The device keeps its own UTC copy of the meals, so when the clocks change it
+# must be handed a new one, and `latest` ids must still match the meals' `t`.
+
+@pytest.fixture
+def london_tz():
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Europe/London"
+    time.tzset()
+    yield
+    if old is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = old
+    time.tzset()
+
+
+def _utc(*args) -> float:
+    return datetime(*args, tzinfo=timezone.utc).timestamp()
+
+
+_D4_SCHEDULE = {"v": 2, "schedule": [
+    {"re": "1,2,3,4,5,6,7", "it": [{"id": "n_21600", "t": 21600, "a1": 20, "a2": 0},
+                                   {"id": "n_75600", "t": 75600, "a1": 10, "a2": 0}]}]}
+
+SPRING_EVE = _utc(2027, 3, 27, 12)
+SPRING = _utc(2027, 3, 28, 1, 0, 30)   # half a minute after 01:00 GMT -> 02:00 BST
+AUTUMN = _utc(2027, 10, 31, 1, 0, 30)  # half a minute after 02:00 BST -> 01:00 GMT
+
+
+@pytest.mark.parametrize("now, meals", [
+    (SPRING_EVE, [21600, 75600]), (SPRING, [18000, 72000]), (AUTUMN, [21600, 75600]),
+])
+async def test_d4_latest_ids_match_its_meals_around_a_clock_change(
+        london_tz, monkeypatch, now, meals):
+    monkeypatch.setattr(time, "time", lambda: now)
+    app, reg = _app("d4")
+    reg.get(1).config["feed_schedule"] = json.loads(json.dumps(_D4_SCHEDULE))
+    async with TestClient(TestServer(app)) as client:
+        result = await _get_feed(client)
+    assert [m["t"] for m in result["schedule"][0]["it"]] == meals
+    assert result["latest"]
+    for entry in result["latest"]:
+        _, date, secs = entry["id"].split("_")
+        assert int(secs) in meals
+        day = datetime.strptime(date, "%Y%m%d").replace(tzinfo=timezone.utc).timestamp()
+        assert day + int(secs) == pytest.approx(now + entry["t"], abs=1)
+
+
+async def test_d4_is_asked_to_fetch_again_when_the_clocks_change(london_tz, monkeypatch):
+    app, reg = _app("d4")
+    device = reg.get(1)
+    device.config["feed_schedule"] = json.loads(json.dumps(_D4_SCHEDULE))
+    asked: dict[int, float] = {}
+    refetch = [{"msgType": 1, "payload": {"feed_get": "1"}}]
+
+    async with TestClient(TestServer(app)) as client:
+        monkeypatch.setattr(time, "time", lambda: SPRING_EVE)
+        await _get_feed(client)
+        request_stale_schedules(reg, SPRING_EVE, asked)
+        assert device.command_queue == []
+
+        request_stale_schedules(reg, SPRING, asked)
+        assert device.command_queue == refetch
+
+        # Not yet collected: never queued twice.
+        request_stale_schedules(reg, SPRING + 3600, asked)
+        assert device.command_queue == refetch
+
+        # Collected, but no fetch followed: asked again, though not at once.
+        device.pop_commands()
+        request_stale_schedules(reg, SPRING + 3630, asked)
+        assert device.command_queue == []
+        request_stale_schedules(reg, SPRING + 4300, asked)
+        assert device.command_queue == refetch
+
+        device.pop_commands()
+        monkeypatch.setattr(time, "time", lambda: SPRING + 4310)
+        await _get_feed(client)
+        request_stale_schedules(reg, SPRING + 9000, asked)
+        assert device.command_queue == []
+
+
+@pytest.mark.parametrize("device_type, config", [
+    ("d4sh", {"feed_schedule": _D4_SCHEDULE}), ("d4", {}),
+])
+def test_only_a_utc_feeder_with_a_schedule_is_asked(london_tz, device_type, config):
+    _, reg = _app(device_type)
+    reg.get(1).config.update(config)
+    request_stale_schedules(reg, SPRING, {})
+    assert reg.get(1).command_queue == []
 
 
 # --- D4: how many upcoming feeds it takes -------------------------------------

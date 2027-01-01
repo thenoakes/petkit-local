@@ -33,6 +33,7 @@ from petkit_local.http.handlers.feed import _build_latest as _feed_latest
 from petkit_local.http.handlers.feed import _compute_next_tick as _feed_next_tick
 from petkit_local.http.handlers.feed import cap_latest as _feed_cap_latest
 from petkit_local.http.handlers.feed import wire_latest as _feed_wire_latest
+from petkit_local.http.handlers.feed import schedule_utc_offset as _feed_utc_offset
 from petkit_local.http.handlers.feed import wire_groups as _feed_wire_groups
 from petkit_local.utils.timeutil import local_day_start
 
@@ -571,13 +572,15 @@ def handle_ha_command(device: Device, entity: EntityDef, payload: str) -> Comman
             device.command_queue.append({"msgType": 1,
                                          "payload": {"feed_get": "1"},
                                          "timestamp": int(time.time())})
-            latest = _feed_cap_latest(_feed_latest(parsed, time.time()),
-                                      device.device_type)
+            now = time.time()
+            offset = _feed_utc_offset(device.device_type, now)
+            latest = _feed_cap_latest(_feed_latest(parsed, now, offset), device.device_type)
             wire = {
                 "schedule": _feed_wire_groups(parsed.get("schedule", []),
-                                              device.device_type, item_json=False),
+                                              device.device_type, item_json=False,
+                                              utc_offset=offset),
                 "nextTick": _feed_next_tick(latest),
-                "latest": _feed_wire_latest(latest, device.device_type),
+                "latest": _feed_wire_latest(latest, device.device_type, now),
             }
             return (PROPERTY_SET_SUFFIX, make_mqtt_property_set(
                 {"feed": json.dumps(wire, separators=(",", ":"))}))
